@@ -42,6 +42,10 @@
   <!-- Station List View -->
   <div id="station-list-view" class="view active">
     <h2>Weather Stations</h2>
+    <div style="margin-bottom: 1rem;">
+      <button id="btn-ingest-all" class="btn">⟳ Refresh All Stations</button>
+      <span id="ingest-status" style="margin-left: 0.75rem; font-size: 0.875rem; color: #6b7280;"></span>
+    </div>
     <p>Select a station to view its daily data table.</p>
     <table id="stations-table">
       <thead>
@@ -95,6 +99,8 @@ const detailView = document.getElementById('station-detail-view');
 const stationsTbody = document.querySelector('#stations-table tbody');
 const listEmpty = document.getElementById('list-empty');
 const listLoading = document.getElementById('list-loading');
+const btnIngestAll = document.getElementById('btn-ingest-all');
+const ingestStatus = document.getElementById('ingest-status');
 
 const detailName = document.getElementById('detail-station-name');
 const detailTbody = document.querySelector('#detail-table tbody');
@@ -205,6 +211,34 @@ function getStationFromPath() {
 
 btnLoad.addEventListener('click', () => {
   if (currentStation) loadStationData(currentStation);
+});
+
+btnIngestAll.addEventListener('click', async () => {
+  btnIngestAll.disabled = true;
+  btnIngestAll.textContent = '⟳ Refreshing...';
+  ingestStatus.textContent = '';
+  try {
+    const res = await fetch(`${API_BASE}/api/ingest/all`, { method: 'POST' });
+    if (!res.ok) throw new Error('Ingest failed');
+    const results = await res.json();
+    let ok = 0, fail = 0, total = 0;
+    const lines = [];
+    for (const r of results) {
+      total += r.records;
+      if (r.status === 'ok') ok++; else fail++;
+      lines.push(`${escapeHtml(r.station_id)}: ${r.records} records${r.error ? ' (' + escapeHtml(r.error) + ')' : ''}`);
+    }
+    ingestStatus.textContent = `Done: ${ok} ok, ${fail} failed, ${total} total records.`;
+    ingestStatus.style.color = fail === 0 ? '#16a34a' : '#dc2626';
+    // Refresh the station list table to reflect latest counts if desired
+    await loadStations();
+  } catch (err) {
+    ingestStatus.textContent = 'Error: ' + err.message;
+    ingestStatus.style.color = '#dc2626';
+  } finally {
+    btnIngestAll.disabled = false;
+    btnIngestAll.textContent = '⟳ Refresh All Stations';
+  }
 });
 
 // Initial render

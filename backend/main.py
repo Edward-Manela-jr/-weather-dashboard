@@ -15,7 +15,7 @@ from io import StringIO
 from typing import List, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Path, Query
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Path, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -57,6 +57,30 @@ class DailyRecord(BaseModel):
 class StationInfo(BaseModel):
     station_id: str
     filename: str
+
+
+class IngestResult(BaseModel):
+    station_id: str
+    filename: str
+    records: int
+    status: str
+    error: Optional[str] = None
+
+
+def ingest_station(station_id: str) -> IngestResult:
+    filename = STATIONS[station_id]["daily"]
+    try:
+        content = _read_file(filename)
+    except FileNotFoundError as exc:
+        return IngestResult(station_id=station_id, filename=filename, records=0, status="error", error=str(exc))
+
+    try:
+        parsed = _parse_toa5(content)
+    except ValueError as exc:
+        return IngestResult(station_id=station_id, filename=filename, records=0, status="error", error=str(exc))
+
+    records = _build_records(parsed, station_id)
+    return IngestResult(station_id=station_id, filename=filename, records=len(records), status="ok")
 
 
 def _to_float(value) -> Optional[float]:
@@ -167,6 +191,15 @@ def list_stations():
         StationInfo(station_id=sid, filename=STATIONS[sid]["daily"])
         for sid in STATION_IDS
     ]
+
+
+@app.post("/api/ingest/all", response_model=List[IngestResult])
+def ingest_all(background_tasks: BackgroundTasks):
+    """Read all station .dat files and return record counts per station."""
+    results: List[IngestResult] = []
+    for station_id in STATION_IDS:
+        results.append(ingest_station(station_id))
+    return results
 
 
 @app.get("/api/daily/{station_id}", response_model=List[DailyRecord])
