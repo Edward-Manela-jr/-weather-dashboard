@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Weather Station Dashboard</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, Helvetica, sans-serif; margin: 0; padding: 0; background: #f5f7fa; color: #1f2937; }
+  header { background: #111827; color: #fff; padding: 1rem 2rem; }
+  header h1 { margin: 0; font-size: 1.25rem; }
+  header a { color: #93c5fd; text-decoration: none; margin-left: 1rem; }
+  .container { max-width: 1200px; margin: 0 auto; padding: 1.5rem; }
+  .view { display: none; }
+  .view.active { display: block; }
+  .btn { background: #111827; color: #fff; border: none; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer; text-decoration: none; display: inline-block; margin-right: 0.5rem; }
+  .btn:hover { background: #374151; }
+  .btn-sm { padding: 0.35rem 0.7rem; font-size: 0.875rem; }
+  .back { margin-bottom: 1rem; }
+  table { width: 100%; border-collapse: collapse; margin-top: 1rem; background: #fff; }
+  th, td { border: 1px solid #d1d5db; padding: 0.6rem 0.8rem; text-align: left; font-size: 0.9rem; }
+  th { background: #e5e7eb; font-weight: 600; white-space: nowrap; }
+  tr:nth-child(even) { background: #f9fafb; }
+  tr:hover { background: #f3f4f6; }
+  .cursor-pointer { cursor: pointer; }
+  .cursor-pointer:hover { background: #eff6ff !important; }
+  .filters { display: flex; gap: 0.75rem; align-items: flex-end; margin-bottom: 1rem; flex-wrap: wrap; }
+  .filters input { padding: 0.5rem; border: 1px solid #d1d5db; border-radius: 4px; font-size: 0.9rem; }
+  .empty { text-align: center; padding: 2rem; color: #6b7280; }
+  .loading { text-align: center; padding: 2rem; color: #6b7280; }
+  .badge { display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px; background: #dbeafe; color: #1e40af; font-size: 0.75rem; margin-left: 0.5rem; }
+  .null-val { color: #9ca3af; font-style: italic; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Weather Station Dashboard</h1>
+  <a href="/">Stations</a>
+</header>
+
+<div class="container">
+  <!-- Station List View -->
+  <div id="station-list-view" class="view active">
+    <h2>Weather Stations</h2>
+    <p>Select a station to view its daily data table.</p>
+    <table id="stations-table">
+      <thead>
+        <tr>
+          <th>Station ID</th>
+          <th>Filename</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div id="list-empty" class="empty" style="display:none;">No stations found.</div>
+    <div id="list-loading" class="loading" style="display:none;">Loading stations...</div>
+  </div>
+
+  <!-- Station Detail View -->
+  <div id="station-detail-view" class="view">
+    <div class="back">
+      <a href="/" class="btn btn-sm">← Back to stations</a>
+    </div>
+    <h2 id="detail-station-name">Station Data</h2>
+    <div class="filters">
+      <input type="date" id="filter-start" placeholder="Start date">
+      <input type="date" id="filter-end" placeholder="End date">
+      <input type="number" id="filter-limit" value="500" min="1" max="50000" style="width:90px;">
+      <button id="btn-load" class="btn">Load Data</button>
+    </div>
+    <div id="detail-loading" class="loading" style="display:none;">Loading data...</div>
+    <div id="detail-empty" class="empty" style="display:none;">No data found for this station.</div>
+    <table id="detail-table">
+      <thead>
+        <tr>
+          <th>Timestamp</th>
+          <th>Air Temp Min (°C)</th>
+          <th>Air Temp Max (°C)</th>
+          <th>Rainfall (mm)</th>
+          <th>Soil Moisture 30 cm</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+    <div id="detail-count" style="margin-top:0.5rem; font-size:0.875rem; color:#6b7280;"></div>
+  </div>
+</div>
+
+<script>
+const API_BASE = ''; // same origin
+
+const listView = document.getElementById('station-list-view');
+const detailView = document.getElementById('station-detail-view');
+const stationsTbody = document.querySelector('#stations-table tbody');
+const listEmpty = document.getElementById('list-empty');
+const listLoading = document.getElementById('list-loading');
+
+const detailName = document.getElementById('detail-station-name');
+const detailTbody = document.querySelector('#detail-table tbody');
+const detailEmpty = document.getElementById('detail-empty');
+const detailLoading = document.getElementById('detail-loading');
+const detailCount = document.getElementById('detail-count');
+const filterStart = document.getElementById('filter-start');
+const filterEnd = document.getElementById('filter-end');
+const filterLimit = document.getElementById('filter-limit');
+const btnLoad = document.getElementById('btn-load');
+
+let currentStation = null;
+
+function show(viewName) {
+  listView.classList.remove('active');
+  detailView.classList.remove('active');
+  document.getElementById(viewName).classList.add('active');
+}
+
+function escapeHtml(text) {
+  if (text == null) return '';
+  const div = document.createElement('div');
+  div.textContent = String(text);
+  return div.innerHTML;
+}
+
+function formatNull(val) {
+  return val == null ? '<span class="null-val">—</span>' : String(val);
+}
+
+async function loadStations() {
+  listLoading.style.display = 'block';
+  listEmpty.style.display = 'none';
+  stationsTbody.innerHTML = '';
+  try {
+    const res = await fetch(`${API_BASE}/api/stations`);
+    if (!res.ok) throw new Error('Failed to load stations');
+    const stations = await res.json();
+    listLoading.style.display = 'none';
+    if (!stations || stations.length === 0) {
+      listEmpty.style.display = 'block';
+      return;
+    }
+    stations.forEach(s => {
+      const tr = document.createElement('tr');
+      tr.className = 'cursor-pointer';
+      tr.onclick = () => {
+        window.location.href = `/station/${encodeURIComponent(s.station_id)}`;
+      };
+      tr.innerHTML = `
+        <td>${escapeHtml(s.station_id)}</td>
+        <td>${escapeHtml(s.filename)}</td>
+        <td><button class="btn btn-sm">View Data</button></td>
+      `;
+      stationsTbody.appendChild(tr);
+    });
+  } catch (err) {
+    listLoading.style.display = 'none';
+    listEmpty.style.display = 'block';
+    listEmpty.textContent = 'Error loading stations: ' + err.message;
+  }
+}
+
+async function loadStationData(stationId) {
+  detailName.textContent = stationId;
+  detailTbody.innerHTML = '';
+  detailEmpty.style.display = 'none';
+  detailCount.textContent = '';
+  detailLoading.style.display = 'block';
+
+  const params = new URLSearchParams();
+  if (filterStart.value) params.set('start_date', filterStart.value);
+  if (filterEnd.value) params.set('end_date', filterEnd.value);
+  params.set('limit', filterLimit.value || 500);
+
+  try {
+    const res = await fetch(`${API_BASE}/api/daily/${encodeURIComponent(stationId)}?${params.toString()}`);
+    if (!res.ok) throw new Error('Failed to load data');
+    const records = await res.json();
+    detailLoading.style.display = 'none';
+    if (!records || records.length === 0) {
+      detailEmpty.style.display = 'block';
+      return;
+    }
+    records.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${escapeHtml(r.timestamp)}</td>
+        <td>${formatNull(r.airtemp_min)}</td>
+        <td>${formatNull(r.airtemp_max)}</td>
+        <td>${formatNull(r.rainfall)}</td>
+        <td>${formatNull(r.soil_moisture_30cm)}</td>
+      `;
+      detailTbody.appendChild(tr);
+    });
+    detailCount.textContent = `Showing ${records.length} record${records.length !== 1 ? 's' : ''}`;
+  } catch (err) {
+    detailLoading.style.display = 'none';
+    detailEmpty.style.display = 'block';
+    detailEmpty.textContent = 'Error loading data: ' + err.message;
+  }
+}
+
+function getStationFromPath() {
+  const m = window.location.pathname.match(/^\/station\/(.+)$/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+btnLoad.addEventListener('click', () => {
+  if (currentStation) loadStationData(currentStation);
+});
+
+// Initial render
+const stationId = getStationFromPath();
+if (stationId) {
+  currentStation = stationId;
+  show('station-detail-view');
+  // Update browser history without reloading server for the detail page (server serves same SPA)
+  loadStationData(stationId);
+} else {
+  show('station-list-view');
+  loadStations();
+}
+
+window.addEventListener('popstate', () => {
+  const id = getStationFromPath();
+  if (id) {
+    currentStation = id;
+    show('station-detail-view');
+    loadStationData(id);
+  } else {
+    currentStation = null;
+    show('station-list-view');
+    loadStations();
+  }
+});
+</script>
+</body>
+</html>

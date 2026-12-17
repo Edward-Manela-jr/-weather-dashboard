@@ -1,0 +1,15 @@
+.env
+.env.local
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+ENV/
+env/
+.venv/
+node_modules/
+*.log
+*.db
+*.sqlite
+.DS_Store
+Thumbs.db
